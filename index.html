@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Laboratorio Huesitos VR</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#101a33;touch-action:none;font-family:system-ui,sans-serif}
+canvas{display:block}video{display:none}
+#msg{position:fixed;left:0;right:0;bottom:8px;text-align:center;color:#fff;text-shadow:0 0 4px #000;font-size:13px;pointer-events:none}
+</style></head><body>
+<video id="v" playsinline muted></video><div id="msg">Toca la pantalla para empezar</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js"></script>
+<script>
+const T=THREE,$=id=>document.getElementById(id),V=(x,y,z)=>new T.Vector3(x,y,z);
+const R=new T.WebGLRenderer({antialias:true});R.setPixelRatio(Math.min(devicePixelRatio,1.5));document.body.prepend(R.domElement);
+const S=new T.Scene(),head=new T.PerspectiveCamera(75,1,.05,50),eye=new T.PerspectiveCamera(75,1,.05,50);
+head.position.set(0,1.6,0);S.add(head,new T.HemisphereLight(0xffffff,0x8899bb,1));
+const fit=()=>R.setSize(innerWidth,innerHeight);addEventListener('resize',fit);fit();
+const mat=(c,e=0)=>new T.MeshLambertMaterial({color:c,emissive:e});
+function mesh(g,m,x,y,z,p=S){const o=new T.Mesh(g,m);o.position.set(x,y,z);p.add(o);return o}
+const box=(w,h,d)=>new T.BoxGeometry(w,h,d);
+function tex(w,h,draw){const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');draw(g);const t=new T.CanvasTexture(c);return{c,g,t}}
+function label(text,color,w,h,p,x,y,z){const t=tex(512,Math.round(512*h/w),g=>{const H=g.canvas.height;g.fillStyle=color;g.fillRect(0,0,512,H);g.strokeStyle='#fff';g.lineWidth=8;g.strokeRect(4,4,504,H-8);g.fillStyle='#fff';g.font=`900 ${Math.min(H*.55,500/text.length*1.6)}px system-ui`;g.textAlign='center';g.textBaseline='middle';g.fillText(text,256,H/2)});
+return mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map:t.t}),x,y,z,p)}
+
+// Laboratorio blanco con cuadrícula
+S.background=new T.Color(0xf2fbff);S.fog=new T.Fog(0xf2fbff,3,12);
+const floor=new T.GridHelper(20,40,0xb8cbd6,0xd5e3ea);S.add(floor);
+const hands=[];
+// Mesa y pizarra
+const table=new T.Group();S.add(table);
+mesh(box(1.4,.06,.7),mat(0x26324d),0,.95,-.75,table);
+for(const x of[-.65,.65])mesh(box(.06,.92,.06),mat(0x26324d),x,.46,-.75,table);
+const pad=tex(512,384,g=>{});const cols=['#111111','#1565ff','#14b85a','#ffc400','#ee2233'];let ink='#111111';
+function clearPad(){const g=pad.g;g.fillStyle='#e4edf3';g.fillRect(0,0,512,384);cols.forEach((c,i)=>{g.fillStyle=c;g.beginPath();g.arc(50+i*65,345,24,0,7);g.fill()});g.fillStyle='#7b2ff7';g.fillRect(385,322,110,46);g.fillStyle='#fff';g.font='bold 26px system-ui';g.fillText('Borrar',399,354);pad.t.needsUpdate=true}
+clearPad();
+
+// Objetos
+const world=new T.Group();S.add(world);let objs=[],balls=[],target=null,lowG=false,mode='Mesa';
+function add(o,type,x,y,z,r){o.position.set(x,y,z);Object.assign(o,{type,r,v:V(0,0,0)});world.add(o);objs.push(o);return o}
+function shapes(soft,y=1.05,z=-.65){const G=[new T.BoxGeometry(.1,.1,.1,7,7,7),new T.SphereGeometry(.06,24,18),new T.ConeGeometry(.065,.12,soft?16:3,6),new T.TorusGeometry(.045,.018,12,24),new T.CylinderGeometry(.045,.045,.11,20,6),new T.IcosahedronGeometry(.065,soft?3:0)];
+G.forEach((g,i)=>{const o=add(new T.Mesh(g,mat([0xee2233,0x14b85a,0xffc400,0x7b2ff7,0x1565ff,0xff6ab0][i])),'prop',-.45+i*.18,y,z,.06);o.soft=soft})}
+function part3(g,c,list){for(const[w,h,d,x,y,z]of list)mesh(box(w,h,d),mat(c),x,y,z,g)}
+function gun(kind,x){const g=new T.Group();const L={pistola:.16,rifle:.42,escopeta:.36,laser:.24}[kind];
+part3(g,kind=='laser'?0x14c8ff:0x333a48,[[.035,.045,L,0,.04,-L/2+.05]]);part3(g,0x8a5a32,[[.03,.09,.04,0,-.01,.02]]);
+if(kind=='rifle')part3(g,0x222222,[[.025,.11,.045,0,-.035,-.1],[.03,.05,.1,0,.03,.09]]);if(kind=='escopeta')part3(g,0x8a5a32,[[.045,.035,.11,0,.015,-.17]]);
+add(g,'gun',x,1.04,-.6,.07);g.len=L;g.auto=kind=='rifle'||kind=='laser';g.wait=0}
+function sword(len,c,x){const g=new T.Group();part3(g,c,[[.025,len,.008,0,.07+len/2,0]]);part3(g,0xffc400,[[.11,.018,.025,0,.065,0]]);part3(g,0x5a3418,[[.025,.11,.025,0,0,0]]);add(g,'sword',x,1.05,-.6,.08);g.len=len+.07;g.rotation.z=1.57}
+const guns=()=>['pistola','rifle','escopeta','laser'].forEach((k,i)=>gun(k,-.45+i*.3)),swords=()=>[[.45,0xdfe8f0],[.55,0x9fe8ff],[.2,0xc0c6cc]].forEach((a,i)=>sword(a[0],a[1],-.3+i*.35));
+function makeTarget(dummy){const g=new T.Group();g.position.set(0,0,-1.25);const c=dummy?0xf0b074:0xc0392b;
+if(dummy){part3(g,0x555e70,[[.06,.8,.06,0,.4,0]]);part3(g,c,[[.3,.45,.16,0,1.05,0],[.09,.4,.09,-.22,1.05,0],[.09,.4,.09,.22,1.05,0]]);mesh(new T.SphereGeometry(.13,20,14),mat(c),0,1.45,0,g)}
+else mesh(new T.CylinderGeometry(.18,.18,.75,24),mat(c),0,1.2,0,g);
+const t=tex(256,64,x=>{});g.bar=t;mesh(new T.PlaneGeometry(.4,.1),new T.MeshBasicMaterial({map:t.t}),0,1.75,0,g);world.add(g);Object.assign(g,{hp:100,ax:0,az:0,wx:0,wz:0,dead:0});target=g;hit(0,0,0)}
+function hit(d,dx,dz){const g=target;if(!g||g.dead>0)return;g.hp=Math.max(0,g.hp-d);g.wz-=dx;g.wx+=dz;const x=g.bar.g;x.fillStyle='#101a33';x.fillRect(0,0,256,64);x.fillStyle='#14b85a';x.fillRect(8,8,g.hp*2.4,48);g.bar.t.needsUpdate=true;if(!g.hp)g.dead=2.5}
+function balloons(){for(let i=0;i<6;i++){const b=mesh(new T.SphereGeometry(.09,16,12),mat([0xee2233,0x1565ff,0xffc400][i%3]),-.8+i*.32,1.4+Math.random()*.4,-1.3,world);balls.push(b)}}
+
+// Tabla de opciones (se puede agarrar)
+const names=['Mesa','Cubos','Armas','Espadas','Mapas','Dibujo','Sandbox','Gravedad','Globos','Reiniciar','Menú'],maps=['Cámara real','En desarrollo','En desarrollo ','En desarrollo  ','Volver'];
+const ui=tex(384,480,g=>{});let page=names;
+function drawUI(){const g=ui.g;g.fillStyle='#26324d';g.fillRect(0,0,384,480);g.textAlign='center';g.fillStyle='#fff';g.font='bold 30px system-ui';g.fillText(page==names?mode:'Mapas',192,48);
+page.forEach((n,i)=>{const x=i%2*186+10,y=70+Math.floor(i/2)*66;g.fillStyle=n.startsWith('En')?'#6b7388':n==mode?'#14b85a':'#1565ff';g.fillRect(x,y,178,58);g.fillStyle='#fff';g.font='bold 24px system-ui';g.fillText(n.trim(),x+89,y+38)});ui.t.needsUpdate=true}
+const tablet=new T.Mesh(new T.PlaneGeometry(.34,.425),new T.MeshBasicMaterial({map:ui.t,side:T.DoubleSide}));Object.assign(tablet,{type:'tablet',r:.2});S.add(tablet);
+let videoBg=null;
+function realCam(on){if(on&&!$('v').videoWidth)return;videoBg=videoBg||new T.VideoTexture($('v'));S.background=on?videoBg:new T.Color(0xf2fbff);floor.visible=!on;S.fog.far=on?99:12;S.fog.near=on?98:3}
+function load(m){mode=m;hands.forEach(h=>{if(h.held!=tablet)h.held=null});while(world.children.length)world.remove(world.children[0]);objs=[];balls=[];target=null;table.visible=true;
+if(m=='Mesa')shapes(false);if(m=='Cubos')shapes(true);if(m=='Armas'){guns();makeTarget(false)}if(m=='Espadas'){swords();makeTarget(false)}
+if(m=='Sandbox'){shapes(false,1.05,-.95);shapes(true,1.05,-.82);guns();swords();objs.forEach(o=>{if(o.type=='sword')o.position.z=-.46});makeTarget(true)}
+if(m=='Dibujo'){const b=new T.Mesh(new T.PlaneGeometry(.52,.39),new T.MeshBasicMaterial({map:pad.t,side:T.DoubleSide}));mesh(box(.6,.47,.02),mat(0xffa02e),0,0,-.012,b);add(b,'board',0,1.18,-.72,.3);b.rotation.x=-.6}
+drawUI()}
+function press(i){const n=page[i];if(!n)return;
+if(page==maps){if(i==0)realCam(!(S.background==videoBg));if(n=='Volver')page=names}
+else if(n=='Mapas')page=maps;else if(n=='Gravedad')lowG=!lowG;else if(n=='Globos')balloons();else if(n=='Reiniciar'){clearPad();tablet.position.set(-.5,1.25,-.65);load(mode)}else if(n=='Menú'){realCam(false);show('menu')}else load(n);drawUI()}
+
+// Menú
+const menu=new T.Group(),info=new T.Group();S.add(menu,info);let state='menu',touchMode=false;
+const btns=[];function btn(text,c,y,fn,p=menu,w=.7){const b=label(text,c,w,.15,p,0,y,-1.15);b.fn=fn;b.p=p;btns.push(b);return b}
+label('LABORATORIO HUESITOS','#101a33',1.2,.2,menu,0,2.05,-1.2);
+function show(s){state=s;menu.visible=s=='menu';info.visible=s=='ctl'||s=='help';const p=s=='play';world.visible=table.visible=tablet.visible=p;if(info.visible){ht.visible=s=='help';cm.visible=s=='ctl'}
+if(p){page=names;tablet.position.set(-.5,1.25,-.65);tablet.rotation.set(-.2,.55,0);load('Mesa')}}
+btn('▶ JUGAR','#1565ff',1.78,()=>show('play'));
+btn('⚙ CONTROLES','#7b2ff7',1.59,()=>show('ctl'));
+btn('? AYUDA','#14b85a',1.40,()=>show('help'));
+const cm=new T.Group(),ht=new T.Group();info.add(cm,ht);
+btn('HAND TRACKING','#1565ff',1.78,()=>{touchMode=false;show('menu')},cm);
+btn('TOQUE EN PANTALLA','#7b2ff7',1.59,()=>{touchMode=true;show('menu')},cm);
+['Agarrar: mano en C y ciérrala','Soltar: abre la mano','Disparar: dobla el índice','Dibujar: puño, pulgar con índice'].forEach((t,i)=>label(t,'#101a33',1,.1,ht,0,1.92-i*.12,-1.15));
+btn('VOLVER','#14b85a',1.36,()=>show('menu'),info,.4);
+show('menu');
+
+// Manos de esqueleto
+const bones=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[0,9],[9,10],[10,11],[11,12],[0,13],[13,14],[14,15],[15,16],[0,17],[17,18],[18,19],[19,20],[5,9],[9,13],[13,17]];
+const bm=mat(0xf4efe0,0x333022),om=new T.MeshBasicMaterial({color:0x222831,side:T.BackSide});
+const cyl=new T.CylinderGeometry(.0065,.0065,1,8),ball=new T.SphereGeometry(.0105,10,8);
+function part(g,s){const m=mesh(g,bm,0,0,0);const o=new T.Mesh(g,om);o.scale.set(s,1,s);if(g==ball)o.scale.y=s;m.add(o);return m}
+function makeHand(){return{on:false,pinch:false,was:false,held:null,pts:[...Array(21)].map(()=>V(0,0,0)),prev:V(0,0,0),j:[...Array(21)].map(()=>part(ball,1.3)),b:bones.map(()=>part(cyl,1.4))}}
+
+function drawHand(h){h.j.forEach((m,i)=>{m.visible=h.on;m.position.copy(h.pts[i])});h.b.forEach((m,i)=>{const a=h.pts[bones[i][0]],b=h.pts[bones[i][1]],d=b.clone().sub(a),l=d.length();m.visible=h.on;m.position.copy(a).addScaledVector(d,.5);m.scale.set(1,l,1);m.quaternion.setFromUnitVectors(V(0,1,0),d.normalize())})}
+
+hands.push(makeHand(),makeHand());
+// Cámara + seguimiento
+let seen=[],lastSeen=0;
+async function startCam(){try{const v=$('v');v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:640,height:480}});await v.play();
+const mp=new Hands({locateFile:f=>'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/'+f});
+mp.setOptions({maxNumHands:2,modelComplexity:0,minDetectionConfidence:.6,minTrackingConfidence:.5});
+mp.onResults(r=>{seen=r.multiHandLandmarks||[];lastSeen=performance.now();$('msg').textContent=''});
+(async function loop(){await mp.send({image:v});requestAnimationFrame(loop)})();$('msg').textContent='Cargando manos…'}
+catch(e){touchMode=true;$('msg').textContent='Sin cámara: usando controles de toque'}}
+function track(){const v=$('v'),asp=(v.videoWidth||4)/(v.videoHeight||3);head.updateMatrixWorld();
+hands.forEach((h,i)=>{const L=seen[i];h.on=!!L&&performance.now()-lastSeen<300;if(!h.on)return;
+const size=Math.hypot((L[9].x-L[0].x)*asp,L[9].y-L[0].y)||.2,d=Math.min(1.1,Math.max(.3,.11/size)),k=1.3*d;
+L.forEach((p,n)=>{const w=V((p.x-.5)*asp*k,(.5-p.y)*k,-d-p.z*asp*k*.6);head.localToWorld(w);h.pts[n].lerp(w,h.on&&h.was!==null?.55:1)})})}
+// Toque / ratón
+let touch={down:false,held:false,x:0,y:0,t:0};
+function point(e){touch.x=e.clientX/innerWidth*2-1;touch.y=1-e.clientY/innerHeight*2;if(innerWidth>innerHeight)touch.x=((e.clientX%(innerWidth/2))/(innerWidth/2))*2-1}
+addEventListener('pointerdown',e=>{point(e);touch.down=true;touch.t=performance.now()});
+addEventListener('pointermove',point);addEventListener('pointerup',()=>touch.down=false);
+const ray=new T.Raycaster(),shape=[[0,-.11],[-.03,-.08],[-.05,-.05],[-.06,-.02],[-.02,0],[-.03,-.03],[-.035,.01],[-.035,.035],[-.02,0],[-.015,-.03],[-.015,.02],[-.015,.05],[-.01,.01],[.008,-.03],[.01,.015],[.01,.045],[.01,.01],[.028,-.035],[.035,0],[.038,.02],[.04,.015]];
+function touchHand(){const h=hands[0];hands[1].on=false;h.on=true;head.updateMatrixWorld();ray.setFromCamera({x:touch.x,y:touch.y},head);
+const targets=state=='play'?[tablet,...objs]:btns.filter(b=>b.p.visible&&(b.p.parent!=info||info.visible));
+const hit=ray.intersectObjects(targets,true)[0],d=h.held?h.hd:hit?hit.distance:.8;h.hd=d;
+const tip=ray.ray.at(d,V(0,0,0));head.worldToLocal(tip);
+shape.forEach((s,n)=>{h.pts[n].set(tip.x+s[0]+.02,tip.y+s[1],tip.z);head.localToWorld(h.pts[n])});
+h.force=touch.down&&performance.now()-touch.t>180||touch.down&&state!='play'}
+
+// Giro de cabeza
+const zee=V(0,0,1),eu=new T.Euler(),q1=new T.Quaternion(-Math.SQRT1_2,0,0,Math.SQRT1_2),q0=new T.Quaternion();let yaw0=null;
+function orient(e){if(e.alpha==null)return;const r=Math.PI/180;if(yaw0===null)yaw0=e.alpha;
+eu.set(e.beta*r,(e.alpha-yaw0)*r,-e.gamma*r,'YXZ');head.quaternion.setFromEuler(eu).multiply(q1).multiply(q0.setFromAxisAngle(zee,-(screen.orientation?.angle||0)*r))}
+let started=false,stereo=false;
+addEventListener('click',async()=>{if(started)return;started=true;stereo=true;cool=performance.now()+900;$('msg').textContent='';
+try{if(DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission()}catch(e){}
+addEventListener('deviceorientation',orient);
+try{await document.documentElement.requestFullscreen();await screen.orientation.lock('landscape')}catch(e){}
+startCam()});
+
+let cool=0,last=performance.now();
+const O=V(0,0,0),shots=[];
+function handQ(h){const f=h.pts[5].clone().sub(h.pts[0]).normalize(),u=h.pts[5].clone().sub(h.pts[17]).normalize();return new T.Quaternion().setFromRotationMatrix(new T.Matrix4().lookAt(O,f,u))}
+function fire(o){const d=V(0,0,-1).applyQuaternion(o.quaternion),a=o.localToWorld(V(0,.04,-o.len+.05));ray.set(a,d);let end=a.clone().addScaledVector(d,4);
+for(const b of balls.slice())if(ray.intersectObject(b).length){world.remove(b);balls.splice(balls.indexOf(b),1)}
+const c=target&&ray.intersectObject(target,true)[0];if(c){end=c.point;hit(o.auto?4:10,d.x*1.5,d.z*1.5)}
+const l=new T.Line(new T.BufferGeometry().setFromPoints([a,end]),new T.LineBasicMaterial({color:0xff9800}));S.add(l);shots.push([l,performance.now()+70]);o.position.addScaledVector(d,-.02);navigator.vibrate?.(25)}
+function interact(h,i,dt){const P=h.pts,tip=P[8],mid=P[4].clone().add(tip).multiplyScalar(.5),palm=P[0].distanceTo(P[9])||.1;
+const was=h.ratio??9,ratio=h.on?P[4].distanceTo(tip)/palm:9;h.ratio=ratio;
+h.was=h.pinch;h.pinch=h.on&&(touchMode?!!h.force:ratio<(h.was?.45:.3));const click=h.pinch&&!h.was;
+const open=touchMode?!h.force:P[12].distanceTo(P[0])/palm>1.6,trig=touchMode?!!h.force:tip.distanceTo(P[5])/palm<.62,q=h.on?handQ(h):null;
+const o=h.held;
+if(o){const gunLike=o.type=='gun'||o.type=='sword';
+if(!h.on||(gunLike?open&&h.closed:touchMode?!h.force:ratio>h.th+.25)){if(o.v)o.v.copy(mid).sub(h.prev).divideScalar(dt).clampLength(0,4);h.held=null}
+else if(gunLike){if(!open)h.closed=true;o.position.copy(P[0]).lerp(P[9],.7);o.quaternion.copy(q);if(o.type=='gun'){o.wait-=dt;if(trig&&o.wait<=0&&(o.auto||!h.trig)){fire(o);o.wait=.14}}
+else{const e=o.localToWorld(V(0,o.len,0));if(o.end&&target&&!target.dead){const sp=e.distanceTo(o.end)/dt;if(sp>1&&Math.hypot(e.x-target.position.x,e.z-target.position.z)<.25&&e.y<1.7&&e.y>.6&&now2>(o.cd||0)){hit(12,(e.x-o.end.x)*9,(e.z-o.end.z)*9);o.cd=now2+400}}o.end=e}}
+else{o.position.copy(mid).add(h.off.clone().applyQuaternion(q));o.quaternion.copy(q).multiply(h.rot);o.v?.set(0,0,0)}}
+h.trig=trig;h.prev.copy(mid);if(!h.on)return;
+if(state!='play'){for(const b of btns){if(!b.p.visible||(b.p.parent==info&&!info.visible))continue;const l=b.worldToLocal(tip.clone()),g=b.geometry.parameters;ray.set(head.position,tip.clone().sub(head.position).normalize());
+if((Math.abs(l.x)<g.width/2&&Math.abs(l.y)<g.height/2&&Math.abs(l.z)<.05&&!touchMode||click&&ray.intersectObject(b).length)&&now2>cool){cool=now2+700;b.fn();return}}return}
+// botones de la tabla: tocar con el índice
+const t=tablet.worldToLocal(tip.clone()),inside=hands.every(x=>x.held!=tablet||x!=h)&&h.held!=tablet&&Math.abs(t.x)<.17&&Math.abs(t.y)<.21&&Math.abs(t.z)<.035&&(!touchMode||h.force);
+if(inside&&!h.in&&now2>cool){const x=(t.x/.34+.5)*384,y=(.5-t.y/.425)*480;if(y>70){h.in=true;cool=now2+600;press(Math.floor((y-70)/66)*2+(x>192?1:0));return}}h.in=inside;
+if(!h.held)for(const c of[...objs,tablet]){const th=Math.min(1.1,.3+c.r*1.4),l=c.worldToLocal(mid.clone());
+const near=c.type=='board'?Math.abs(l.x)<.33&&Math.abs(l.y)<.27&&Math.abs(l.z)<.07&&(Math.abs(l.x)>.22||Math.abs(l.y)>.15):c.type=='tablet'?Math.abs(l.x)<.2&&Math.abs(l.y)<.25&&Math.abs(l.z)<.06:c.position.distanceTo(mid)<c.r+.06;
+if(near&&(touchMode?click:ratio<th&&was>=th)){const inv=q.clone().invert();h.held=c;h.closed=false;h.th=th;h.off=c.position.clone().sub(mid).applyQuaternion(inv);h.rot=inv.multiply(c.quaternion);break}}
+// dibujar
+const b=objs.find(c=>c.type=='board');if(b&&!h.held){const l=b.worldToLocal((touchMode?tip:P[4]).clone());
+if(Math.abs(l.x)<.26&&Math.abs(l.y)<.195&&Math.abs(l.z)<.05&&h.pinch){const x=(l.x/.52+.5)*512,y=(.5-l.y/.39)*384;
+if(y>310){if(x>385)clearPad();else{const n=Math.round((x-50)/65);if(cols[n])ink=cols[n]}h.pen=null}
+else{const g=pad.g;g.strokeStyle=ink;g.lineWidth=7;g.lineCap='round';g.beginPath();g.moveTo(...(h.pen||[x,y]));g.lineTo(x+.1,y);g.stroke();h.pen=[x,y];pad.t.needsUpdate=true}}else h.pen=null}}
+let now2=0;
+function physics(dt){if(state!='play')return;
+while(shots.length&&shots[0][1]<now2)S.remove(shots.shift()[0]);
+for(const b of balls)b.position.y+=Math.sin(now2/600+b.position.x*5)*.0006;
+for(const o of objs){if(o.type=='board'||hands.some(h=>h.held==o))continue;
+o.v.y-=(lowG?.6:4)*dt;o.position.addScaledVector(o.v,dt);const p=o.position,floorR=o.type=='prop'?o.r:.03;
+const onT=Math.abs(p.x)<.7&&p.z>-1.1&&p.z<-.4&&p.y>.9,gy=(onT?.98:0)+floorR;
+if(p.y<gy){p.y=gy;o.v.y=o.v.y<-.5?-o.v.y*.35:0;o.v.x*=.9;o.v.z*=.9}
+if(o.type=='prop')for(const h of hands)if(h.on&&!h.pinch)for(const n of[4,8,12]){const tp=h.pts[n];
+if(o.soft){if(tp.distanceTo(p)<.13){const l=o.worldToLocal(tp.clone()),a=o.geometry.attributes.position,v=V(0,0,0);let ch=false;for(let k=0;k<a.count;k++){v.fromBufferAttribute(a,k);const d=v.distanceTo(l);if(d<.03){v.addScaledVector(v.clone().normalize(),-(.03-d)*.3);a.setXYZ(k,v.x,v.y,v.z);ch=true}}if(ch){a.needsUpdate=true;o.geometry.computeVertexNormals();o.geometry.computeBoundingSphere()}}}
+else{const d=p.clone().sub(tp),l=d.length(),m=o.r+.015;if(l<m&&l>0){d.divideScalar(l);p.addScaledVector(d,m-l);o.v.addScaledVector(d,(m-l)*12)}}}
+if(p.y<.2&&Math.hypot(p.x,p.z)>2){p.set(0,1.2,-.7);o.v.set(0,0,0)}}
+const g=target;if(!g)return;
+for(const h of hands)if(h.on)for(const n of[4,8,12,9]){const p=h.pts[n];if(Math.hypot(p.x-g.position.x,p.z-g.position.z)<.22&&p.y>.6&&p.y<1.65&&now2>(g.cd||0)){const d=g.position.clone().sub(p);hit(3,d.x*6,d.z*6);g.cd=now2+300}}
+g.wx+=(-g.ax*20-g.wx*2)*dt;g.wz+=(-g.az*20-g.wz*2)*dt;g.ax+=g.wx*dt;g.az+=g.wz*dt;
+if(g.dead>0){g.dead-=dt;g.rotation.x=Math.max(-1.4,g.rotation.x-dt*3);if(g.dead<=0){g.dead=0;g.hp=100;hit(0,0,0)}}else g.rotation.set(g.ax,0,g.az)}
+R.setAnimationLoop(()=>{const now=performance.now();now2=now;const dt=Math.max(.001,Math.min(.04,(now-last)/1000));last=now;
+touchMode?touchHand():track();hands.forEach((h,i)=>{interact(h,i,dt);drawHand(h)});physics(dt);
+const W=innerWidth,H=innerHeight,two=stereo&&W>H;head.aspect=two?W/2/H:W/H;head.updateProjectionMatrix();head.updateMatrixWorld();
+R.setScissorTest(two);
+if(!two){R.setViewport(0,0,W,H);R.render(S,head);return}
+for(const s of[0,1]){eye.position.copy(head.position).add(V(s?.032:-.032,0,0).applyQuaternion(head.quaternion));eye.quaternion.copy(head.quaternion);eye.aspect=W/2/H;eye.updateProjectionMatrix();R.setViewport(s*W/2,0,W/2,H);R.setScissor(s*W/2,0,W/2,H);R.render(S,eye)}});
+</script></body></html>
